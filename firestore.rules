@@ -1,0 +1,290 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Read-only connection probe document
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // Shared Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'piyushnagbansi500@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(ownerId) {
+      return isSignedIn() && request.auth.uid == ownerId;
+    }
+
+    // Validation Helpers (Blueprints)
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'loyaltyTier', 'homeAirport', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'loyaltyTier', 'homeAirport', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.loyaltyTier is string && data.loyaltyTier in ['Standard', 'Silver', 'Gold', 'Platinum']
+        && data.homeAirport is string && data.homeAirport.size() == 3 && data.homeAirport.matches('^[A-Z]{3}$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomer(data) {
+      return data.keys().hasAll([
+          'ownerId', 'fullName', 'email', 'phone', 'loyaltyTier',
+          'preferredCabin', 'passportVerified', 'homeAirport', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'fullName', 'email', 'phone', 'loyaltyTier',
+          'preferredCabin', 'passportVerified', 'homeAirport', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 32
+        && data.loyaltyTier is string && data.loyaltyTier in ['Standard', 'Silver', 'Gold', 'Platinum']
+        && data.preferredCabin is string && data.preferredCabin in ['Economy', 'Premium Economy', 'Business', 'First']
+        && data.passportVerified is bool
+        && data.homeAirport is string && data.homeAirport.size() == 3 && data.homeAirport.matches('^[A-Z]{3}$')
+        && data.notes is string && data.notes.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+          'ownerId', 'pnrCode', 'customerId', 'customerName', 'customerEmail',
+          'serviceType', 'originCode', 'destinationCode', 'originCity', 'destinationCity',
+          'carrierOrProperty', 'cabinOrTier', 'departureDate', 'returnDate',
+          'passengers', 'totalAmountCents', 'currency', 'status', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'pnrCode', 'customerId', 'customerName', 'customerEmail',
+          'serviceType', 'originCode', 'destinationCode', 'originCity', 'destinationCity',
+          'carrierOrProperty', 'cabinOrTier', 'departureDate', 'returnDate',
+          'passengers', 'totalAmountCents', 'currency', 'status', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.pnrCode is string && data.pnrCode.size() >= 6 && data.pnrCode.size() <= 12 && data.pnrCode.matches('^[A-Z0-9-]+$')
+        && data.customerId is string && data.customerId.size() <= 128 && data.customerId.matches('^[a-zA-Z0-9_\\-]*$')
+        && data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 120
+        && data.customerEmail is string && data.customerEmail.size() >= 5 && data.customerEmail.size() <= 160
+        && data.serviceType is string && data.serviceType in ['Flight', 'Hotel', 'Rail', 'Car Rental', 'Package']
+        && data.originCode is string && data.originCode.size() >= 3 && data.originCode.size() <= 5 && data.originCode.matches('^[A-Z0-9]{3,5}$')
+        && data.destinationCode is string && data.destinationCode.size() >= 3 && data.destinationCode.size() <= 5 && data.destinationCode.matches('^[A-Z0-9]{3,5}$')
+        && data.originCity is string && data.originCity.size() >= 2 && data.originCity.size() <= 80
+        && data.destinationCity is string && data.destinationCity.size() >= 2 && data.destinationCity.size() <= 80
+        && data.carrierOrProperty is string && data.carrierOrProperty.size() >= 2 && data.carrierOrProperty.size() <= 100
+        && data.cabinOrTier is string && data.cabinOrTier.size() >= 2 && data.cabinOrTier.size() <= 50
+        && data.departureDate is string && data.departureDate.size() == 10 && data.departureDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.returnDate is string && (data.returnDate == '' || (data.returnDate.size() == 10 && data.returnDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && data.passengers is int && data.passengers >= 1 && data.passengers <= 20
+        && data.totalAmountCents is int && data.totalAmountCents >= 0 && data.totalAmountCents <= 100000000
+        && data.currency is string && data.currency in ['USD', 'EUR', 'GBP', 'JPY', 'CHF', 'SGD']
+        && data.status is string && data.status in ['Pending', 'Confirmed', 'Checked In', 'Completed', 'Cancelled']
+        && data.notes is string && data.notes.size() <= 600
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidItineraryLeg(data, bookingId) {
+      return data.keys().hasAll([
+          'ownerId', 'bookingId', 'sequence', 'legType', 'providerCode', 'referenceNumber',
+          'origin', 'destination', 'startTime', 'endTime', 'terminalOrGate', 'seatOrRoom',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'bookingId', 'sequence', 'legType', 'providerCode', 'referenceNumber',
+          'origin', 'destination', 'startTime', 'endTime', 'terminalOrGate', 'seatOrRoom',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.bookingId is string && data.bookingId == bookingId
+        && data.sequence is int && data.sequence >= 1 && data.sequence <= 50
+        && data.legType is string && data.legType in ['Flight', 'Rail', 'Hotel', 'Transfer']
+        && data.providerCode is string && data.providerCode.size() >= 2 && data.providerCode.size() <= 40
+        && data.referenceNumber is string && data.referenceNumber.size() >= 2 && data.referenceNumber.size() <= 40
+        && data.origin is string && data.origin.size() >= 2 && data.origin.size() <= 80
+        && data.destination is string && data.destination.size() >= 2 && data.destination.size() <= 80
+        && data.startTime is string && data.startTime.size() >= 4 && data.startTime.size() <= 40
+        && data.endTime is string && data.endTime.size() >= 4 && data.endTime.size() <= 40
+        && data.terminalOrGate is string && data.terminalOrGate.size() <= 40
+        && data.seatOrRoom is string && data.seatOrRoom.size() <= 40
+        && data.status is string && data.status in ['Scheduled', 'Boarding', 'Completed', 'Cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isBookingTerminal(status) {
+      return status == 'Completed' || status == 'Cancelled';
+    }
+
+    function isValidBookingStatusTransition(oldStatus, newStatus) {
+      return (oldStatus == newStatus)
+        || (oldStatus == 'Pending' && newStatus in ['Confirmed', 'Cancelled'])
+        || (oldStatus == 'Confirmed' && newStatus in ['Checked In', 'Completed', 'Cancelled'])
+        || (oldStatus == 'Checked In' && newStatus in ['Completed', 'Cancelled']);
+    }
+
+    // Users Collection
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(userId) && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && isValidUserProfile(incoming()) && (
+        isAdmin() || (
+          isOwner(userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'loyaltyTier', 'homeAirport', 'updatedAt'])
+        )
+      );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Customers Collection (PII isolated to owner or admin)
+    match /customers/{customerId} {
+      allow get: if isValidId(customerId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(customerId)
+        && isValidCustomer(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(customerId) && isValidCustomer(incoming()) && (
+        isAdmin() || (
+          existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'email', 'phone', 'loyaltyTier', 'preferredCabin',
+            'passportVerified', 'homeAirport', 'notes', 'updatedAt'
+          ])
+        )
+      );
+      allow delete: if isVerified() && isValidId(customerId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // Bookings Collection
+    match /bookings/{bookingId} {
+      allow get: if isValidId(bookingId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          incoming().customerId == '' || (
+            exists(/databases/$(database)/documents/customers/$(incoming().customerId)) &&
+            get(/databases/$(database)/documents/customers/$(incoming().customerId)).data.ownerId == request.auth.uid
+          )
+        );
+      allow update: if isVerified() && isValidId(bookingId) && isValidBooking(incoming()) && (
+        isAdmin() || (
+          existing().ownerId == request.auth.uid
+          && !isBookingTerminal(existing().status)
+          && incoming().ownerId == existing().ownerId
+          && incoming().pnrCode == existing().pnrCode
+          && incoming().customerId == existing().customerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action 1: Status Transition
+            (isValidBookingStatusTransition(existing().status, incoming().status)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+            ||
+            // Action 2: Edit Booking Itinerary Details (while non-terminal)
+            (incoming().status == existing().status
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'serviceType', 'customerName', 'customerEmail', 'originCode', 'destinationCode',
+                'originCity', 'destinationCity', 'carrierOrProperty', 'cabinOrTier',
+                'departureDate', 'returnDate', 'passengers', 'totalAmountCents',
+                'currency', 'notes', 'updatedAt'
+              ]))
+          )
+        )
+      );
+      allow delete: if isVerified() && isValidId(bookingId) && (existing().ownerId == request.auth.uid || isAdmin());
+
+      // Itinerary Legs Subcollection (Master Gate via parent Booking)
+      match /legs/{legId} {
+        allow get: if isValidId(bookingId) && isValidId(legId) && isSignedIn() && (
+          isAdmin() || (
+            exists(/databases/$(database)/documents/bookings/$(bookingId)) &&
+            get(/databases/$(database)/documents/bookings/$(bookingId)).data.ownerId == request.auth.uid
+          )
+        );
+        allow list: if isValidId(bookingId) && isSignedIn() && (
+          existing().ownerId == request.auth.uid || isAdmin()
+        );
+        allow create: if isVerified() && isValidId(bookingId) && isValidId(legId)
+          && isValidItineraryLeg(incoming(), bookingId)
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/bookings/$(bookingId))
+          && get(/databases/$(database)/documents/bookings/$(bookingId)).data.ownerId == request.auth.uid
+          && !isBookingTerminal(get(/databases/$(database)/documents/bookings/$(bookingId)).data.status);
+        allow update: if isVerified() && isValidId(bookingId) && isValidId(legId)
+          && isValidItineraryLeg(incoming(), bookingId) && (
+          isAdmin() || (
+            existing().ownerId == request.auth.uid
+            && incoming().ownerId == existing().ownerId
+            && incoming().bookingId == existing().bookingId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && exists(/databases/$(database)/documents/bookings/$(bookingId))
+            && get(/databases/$(database)/documents/bookings/$(bookingId)).data.ownerId == request.auth.uid
+            && !isBookingTerminal(get(/databases/$(database)/documents/bookings/$(bookingId)).data.status)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'sequence', 'legType', 'providerCode', 'referenceNumber',
+              'origin', 'destination', 'startTime', 'endTime',
+              'terminalOrGate', 'seatOrRoom', 'status', 'updatedAt'
+            ])
+          )
+        );
+        allow delete: if isVerified() && isValidId(bookingId) && isValidId(legId) && (
+          isAdmin() || (
+            existing().ownerId == request.auth.uid &&
+            exists(/databases/$(database)/documents/bookings/$(bookingId)) &&
+            get(/databases/$(database)/documents/bookings/$(bookingId)).data.ownerId == request.auth.uid
+          )
+        );
+      }
+    }
+  }
+}

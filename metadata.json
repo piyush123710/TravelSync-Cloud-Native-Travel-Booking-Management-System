@@ -1,0 +1,6 @@
+{
+  "name": "TravelSync",
+  "description": "Cloud-native travel booking, multi-leg itinerary planning, and customer reservation management platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
